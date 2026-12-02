@@ -48,6 +48,7 @@ while true; do
       if [ -z "$last_t" ] || [[ "$tt" > "$last_t" ]]; then
         [ -n "$last_t" ] && echo "TEMPI $d | $(echo "$t" | cut -d"|" -f3-)"
         echo "$t" | cut -d"|" -f1-2 > $ST/$d.timing
+        last_t=$tt  # stessa chiave due volte nello stesso giro: una riga sola
       fi
     done
   done
