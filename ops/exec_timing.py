@@ -107,14 +107,16 @@ def episodes(fills):
                 else:
                     eps.append([f])
             continue
-        # fill simultanei dello stesso ordine (market su HL: psize 0 su tutti):
-        # vanno nell'episodio appena chiuso, non uno per fill (02/12 05:36)
+        # fill dello stesso ordine dopo la chiusura (HL: psize 0 gia' sui primi,
+        # anche a 14 s dagli ultimi, 03/12 14:55): vanno nell'episodio appena
+        # chiuso, non uno per gruppo (02/12 05:36). Un'entrata nel mezzo apre
+        # un altro episodio, quindi due uscite distinte non si uniscono.
         if (
             not cur
             and t == "close_panic_long"
             and eps
             and eps[-1][-1].get("pb_order_type") == t
-            and utc(f["datetime"]) - utc(eps[-1][-1]["datetime"]) <= timedelta(seconds=2)
+            and utc(f["datetime"]) - utc(eps[-1][-1]["datetime"]) <= timedelta(seconds=60)
         ):
             eps[-1].append(f)
             continue
