@@ -197,7 +197,11 @@ def analyse(ep, lines, maker_fee, venue_cancels=False):
     key = f"{kind}|{ep[-1]['datetime'][:19]}"
     text = (
         f"{KINDS[kind]} {rome(end, '%d/%m')} | segnale {rome(signal, '%H:%M')}"
-        f" → 1° ordine +{dur(first_t - signal)} → fill +{dur(end - signal)}"
+        f" → 1° ordine +{dur(first_t - signal)}"
+        # l'uscita parte quando il bid supera pprice*(1+exit_min_gain): con il
+        # segnale gia' valido puo' essere minuti dopo la candela (03/12 04:47)
+        f"{f' (uscita avviata alle {rome(first_t)}: parte quando il bid supera la soglia)' if kind == 'close_panic_long' and first_t - signal > timedelta(seconds=60) else ''}"
+        f" → fill +{dur(end - signal)}"
         f" ({len(ep)} fill) | {len(chain)} ordini, {n_amend} amend"
         f"{f' ({n_amend_fail} falliti)' if n_amend_fail else ''}, {n_rej + n_venue} rifiuti post-only"
         f"{f' ({n_venue} annullati dall’exchange)' if n_venue else ''}"
