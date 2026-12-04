@@ -194,6 +194,7 @@ def analyse(ep, lines, maker_fee, venue_cancels=False):
     slip = side * (vwap - first_p) / first_p * 100 + 0.0  # niente -0.000
     if abs(slip) < 0.0005:
         slip = 0.0
+    # le fee si confrontano gia' arrotondate: 0.0150% e 0.0149% erano "0.015%, 0.015%" (04/12 09:25)
     fees = sorted({round(abs(float(f.get("fee_ratio") or 0)), 6) for f in ep})
     maker = all(fr <= maker_fee * 1.05 for fr in fees)
     key = f"{kind}|{ep[-1]['datetime'][:19]}"
@@ -211,7 +212,7 @@ def analyse(ep, lines, maker_fee, venue_cancels=False):
         f" | 1° prezzo {first_p:g}"
         f"{f' (strategia {lowered[first_t]:g}, abbassato su book)' if first_t in lowered else ''}"
         f" → fill {vwap:.5g} ({slip:+.3f}% a favore)"
-        f" | fee {', '.join(f'{x*100:.3f}%' for x in fees)} {'maker' if maker else 'NON maker'}"
+        f" | fee {', '.join(dict.fromkeys(f'{x*100:.3f}%' for x in fees))} {'maker' if maker else 'NON maker'}"
     )
     return key, text
 
