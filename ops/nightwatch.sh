@@ -45,10 +45,16 @@ while true; do
     $SSH "python3 ~/watchdog/exec_timing.py $d recent 1" 2>/dev/null | while IFS= read -r t; do
       tt=$(echo "$t" | cut -d"|" -f2)
       [ -n "$tt" ] || continue
-      if [ -z "$last_t" ] || [[ "$tt" > "$last_t" ]]; then
+      # chiave = orario + prezzo (griglia "@ P", episodio "1° prezzo P"): due
+      # livelli della griglia nello stesso secondo sono due righe (04/12 05:58),
+      # lo stesso episodio che cresce di fill resta una riga sola (02/12 05:36)
+      k="$tt|$(echo "$t" | grep -oE '@ [0-9.]+|1° prezzo [0-9.]+' | head -1)"
+      if [ -z "$last_t" ] || [[ "$tt" > "$last_t" ]] || { [ "$tt" = "$last_t" ] && ! grep -qxF -- "$k" $ST/$d.seen 2>/dev/null; }; then
         [ -n "$last_t" ] && echo "TEMPI $d | $(echo "$t" | cut -d"|" -f3-)"
+        [ "$tt" != "$last_t" ] && : > $ST/$d.seen
+        echo "$k" >> $ST/$d.seen
         echo "$t" | cut -d"|" -f1-2 > $ST/$d.timing
-        last_t=$tt  # stessa chiave due volte nello stesso giro: una riga sola
+        last_t=$tt
       fi
     done
   done
