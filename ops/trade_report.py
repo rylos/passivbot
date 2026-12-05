@@ -709,8 +709,15 @@ def main() -> None:
     state.pop("inc", None)
     STATE.write_text(json.dumps(state))
 
-    if not bot_alive():
+    # una volta sola per fermo (il cron gira ogni 2 min), e niente se il fermo
+    # e' voluto: ~/watchdog/<bot>_maintenance (stop chiesto da Marco, 05/12 02:38)
+    if bot_alive():
+        if state.pop("down_alerted", None):
+            STATE.write_text(json.dumps(state))
+    elif not (BASE / f"{INSTANCE}_maintenance").exists() and not state.get("down_alerted"):
         send(f"🔴 <b>{NAME}: processo assente</b> — se ne occupa il watchdog, ma tienilo d'occhio.")
+        state["down_alerted"] = True
+        STATE.write_text(json.dumps(state))
 
 
 if __name__ == "__main__":
