@@ -52,6 +52,9 @@ MAX_GAP = timedelta(minutes=6)  # fra un ordine e il successivo dello stesso epi
 MAX_REST = timedelta(minutes=60)  # ordine rimasto fermo sul book fino al fill
 
 
+TAKER_MIN = 0.0003  # sopra le fee maker (HL 0.015%, Bybit 0.020%), sotto le taker (0.045%, 0.055%)
+
+
 def utc(s):
     return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S")
 
@@ -97,11 +100,25 @@ def episodes(fills):
                 # fill parziali dello stesso ordine (stesso tipo, lato e prezzo,
                 # a pochi secondi): un solo episodio con la quantità totale
                 prev = eps[-1] if eps and eps[-1][0].get("pb_order_type") == t else None
+                # Un ordine taker che spazza piu' livelli del book (chiusura a mano
+                # a market, 05/12 02:13) da' fill a prezzi diversi nello stesso
+                # istante: uno solo. Due ordini maker della griglia eseguiti nello
+                # stesso secondo restano due (prezzi diversi, fee maker).
+                taker = lambda x: abs(float(x.get("fee_ratio") or 0)) > TAKER_MIN
                 if (
                     prev
                     and prev[-1]["side"] == f["side"]
-                    and abs(float(prev[-1]["price"]) - float(f["price"])) <= 1e-9 * float(f["price"])
-                    and utc(f["datetime"]) - utc(prev[-1]["datetime"]) <= timedelta(seconds=30)
+                    and (
+                        (
+                            abs(float(prev[-1]["price"]) - float(f["price"])) <= 1e-9 * float(f["price"])
+                            and utc(f["datetime"]) - utc(prev[-1]["datetime"]) <= timedelta(seconds=30)
+                        )
+                        or (
+                            taker(f)
+                            and taker(prev[-1])
+                            and prev[-1].get("timestamp") == f.get("timestamp")
+                        )
+                    )
                 ):
                     prev.append(f)
                 else:
@@ -140,9 +157,10 @@ def analyse(ep, lines, maker_fee, venue_cancels=False):
         fr = max(round(abs(float(x.get("fee_ratio") or 0)), 6) for x in ep)
         maker = fr <= maker_fee * 1.05
         qty = sum(abs(float(x["qty"])) for x in ep)
+        px = sum(abs(float(x["qty"])) * float(x["price"]) for x in ep) / qty if qty else float(f["price"])
         key = f"{kind}|{ep[-1]['datetime'][:19]}"
         text = (
-            f"{kind} {rome(utc(f['datetime']), '%d/%m %H:%M:%S')} | {f['side']} {qty:g} @ {float(f['price']):g}"
+            f"{kind} {rome(utc(f['datetime']), '%d/%m %H:%M:%S')} | {f['side']} {qty:g} @ {round(px, 4):g}"
             f"{f' ({len(ep)} fill)' if len(ep) > 1 else ''}"
             f" | fee {fr*100:.3f}% {'maker' if maker else 'NON maker'}"
         )
