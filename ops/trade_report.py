@@ -481,12 +481,25 @@ def main() -> None:
             x["last_price"] = ev["value"] / ev["filled"]
         avg = x["value"] / x["sold"] if x["sold"] > 0 else 0.0
         rest = ev["size"]
+        # Solo l'uscita 4RSI (close_panic) "e' in uscita" e puo' fermarsi a meta'.
+        # Una vendita della griglia di chiusura e' una presa di profitto parziale:
+        # la posizione resta aperta e aspetta il segnale di uscita (Marco, 05/12).
+        src = x.get("src", "panic")
+        note = []
+        if src == "grid":
+            what = "VENDITA PARZIALE (griglia)"
+            note = ["Resta in posizione: attende il segnale di uscita 4RSI"]
+        elif src == "manual":
+            what = "RIDUZIONE A MANO"
+        else:
+            what = "IN USCITA"
         if x.get("ended"):
-            head = f"📈 <b>{NAME} · USCITA PARZIALE</b> (poi nuovo ingresso)"
-        elif x.get("stalled"):
+            head = f"📈 <b>{NAME} · {'USCITA PARZIALE' if src == 'panic' else what}</b> (poi nuovo ingresso)"
+            note = []
+        elif x.get("stalled") and src == "panic":
             head = f"⏸️ <b>{NAME} · USCITA FERMA</b> da {EXIT_STALL_MIN} min"
         else:
-            head = f"📈 <b>{NAME} · IN USCITA</b>"
+            head = f"📈 <b>{NAME} · {what}</b>"
         return "\n".join([
             head,
             f"Venduti {_q(x['sold'])} / {_q(x['start'])} {COIN} @ {_px(avg)}",
@@ -494,8 +507,16 @@ def main() -> None:
             f"{_bar(x['sold'] / x['start'] if x['start'] > 0 else 0.0)}"
             f" · resta {_q(rest)} {COIN} ({_m(rest * x.get('last_price', avg))} {CCY})",
             f"Guadagno finora: {_s(x.get('pnl', 0.0))} {CCY}",
+            *note,
             rome(ev["day"], ev["time"]),
         ])
+
+    def _src(pb_type: str) -> str:
+        if pb_type.startswith("close_panic"):
+            return "panic"
+        if pb_type.startswith("close_grid"):
+            return "grid"
+        return "manual" if pb_type == "unknown" else "panic"
 
     def inc_text(o: dict, ev: dict) -> str:
         o["snap"] = {k: ev[k] for k in ("size", "price", "day", "time")}
@@ -570,9 +591,12 @@ def main() -> None:
         elif ev["kind"] == "reduced":
             if not exit_:
                 exit_ = {"start": ev["size"] + ev["filled"], "sold": ev["filled"],
-                         "value": ev["value"], "pnl": ev["pnl"], "msgs": []}
+                         "value": ev["value"], "pnl": ev["pnl"], "msgs": [],
+                         "src": _src(ev["pb_type"])}
                 exit_["msgs"] = send(exit_text(exit_, ev))
             else:
+                if _src(ev["pb_type"]) == "panic":
+                    exit_["src"] = "panic"  # la 4RSI dopo una vendita di griglia
                 exit_["sold"] += ev["filled"]
                 exit_["value"] += ev["value"]
                 exit_["pnl"] = exit_.get("pnl", 0.0) + ev["pnl"]
@@ -687,7 +711,17 @@ def main() -> None:
             edit(o.get("msgs"), inc_text(o, o["snap"]))
     # Uscita ferma a meta' (nessun pezzo da EXIT_STALL_MIN minuti e posizione
     # ancora aperta): il messaggio lo dice; se riprende, torna "in uscita".
-    if exit_.get("msgs") and not exit_.get("stalled") and exit_.get("last_ts"):
+    if exit_.get("msgs") and "src" not in exit_:
+        # stato di prima del 05/12: tipo dell'ultima riduzione dagli eventi, e il
+        # messaggio gia' mandato come "uscita ferma" va riscritto se era griglia
+        last = next((e for e in reversed(events) if e["kind"] == "reduced" and e["ts"] <= exit_.get("last_ts", "")), None)
+        exit_["src"] = _src(last["pb_type"]) if last else "panic"
+        if exit_["src"] != "panic" and exit_.get("snap"):
+            exit_.pop("stalled", None)
+            edit(exit_["msgs"], exit_text(exit_, exit_["snap"]))
+        state["exit"] = exit_
+        STATE.write_text(json.dumps(state))
+    if exit_.get("msgs") and not exit_.get("stalled") and exit_.get("last_ts") and exit_.get("src", "panic") == "panic":
         idle = datetime.now(timezone.utc).replace(tzinfo=None) - datetime.strptime(exit_["last_ts"], "%Y-%m-%dT%H:%M:%S")
         if idle >= timedelta(minutes=EXIT_STALL_MIN):
             exit_["stalled"] = True
