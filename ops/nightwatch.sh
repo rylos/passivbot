@@ -16,13 +16,16 @@ while true; do
     now=$(date +%s)
     for d in hl bybit; do
       cfg=config_${d}_4rsi.json
-      ps aux | grep -q "[m]ain.py configs/live/$cfg" || echo "DOWN $d: processo assente"
+      # fermo voluto (deploy o stop chiesto da Marco): il watchdog salta il bot
+      # con ~/watchdog/<bot>_maintenance, qui niente DOWN/STALE ogni minuto
+      m=""; [ -f ~/watchdog/${d}_maintenance ] && m=1
+      [ -n "$m" ] || ps aux | grep -q "[m]ain.py configs/live/$cfg" || echo "DOWN $d: processo assente"
       f=$(ls -t /opt/passivbot-$d/logs/2026*.log | head -1)
       echo "FILE $d $f $(wc -l < $f)"
       h=$(grep "\[health\]" $f | tail -1 | cut -c1-20)
       if [ -n "$h" ]; then
         age=$(( now - $(date -d "$h" +%s) ))
-        [ $age -gt 2100 ] && echo "STALE $d: ultimo [health] ${age}s fa"
+        [ -z "$m" ] && [ $age -gt 2100 ] && echo "STALE $d: ultimo [health] ${age}s fa"
       fi
     done; echo OK' 2>&1)
   if ! echo "$out" | grep -q "^OK$"; then FAILS=$((FAILS+1)); [ $FAILS -eq 5 ] && echo "SSH fallito da 5 min: $(echo "$out" | tail -1)" && $TG "⚠️ passivbot monitor: amazon non raggiungibile da 5 min" >/dev/null; sleep 60; continue; fi
