@@ -369,10 +369,16 @@ def send_telegram(text, chat_key="chat_id"):
     prog = f"""
 import base64, json, urllib.parse, urllib.request
 c = json.load(open("/home/admin/watchdog/telegram.json"))
-data = urllib.parse.urlencode({{"chat_id": c["{chat_key}"], "text": base64.b64decode("{b64}").decode()}}).encode()
+data = urllib.parse.urlencode({{"chat_id": c["{chat_key}"], "text": base64.b64decode("{b64}").decode(), "parse_mode": "HTML"}}).encode()
 urllib.request.urlopen("https://api.telegram.org/bot%s/sendMessage" % c["token"], data, timeout=20)
 """
     subprocess.run(["ssh", "-o", "BatchMode=yes", AMAZON, "python3", "-"], input=prog, check=True, text=True, timeout=60)
+
+
+def _it_signed(x):
+    """+1.084,12 all'italiana, segno sempre visibile (meno tipografico)."""
+    t = f"{abs(x):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("+" if x >= 0 else "−") + t
 
 
 def summary(dry_run):
@@ -381,17 +387,21 @@ def summary(dry_run):
     yesterday = now - timedelta(days=1)
     day, month, year = yesterday.strftime("%Y-%m-%d"), yesterday.strftime("%Y-%m"), yesterday.strftime("%Y")
     last_ok = db.execute("SELECT value FROM meta WHERE name = 'last_ok'").fetchone()[0]
-    header = f"📊 Statistiche {yesterday.strftime('%d/%m')} · PnL netto fee"
+    header = f"📊 <b>Statistiche {yesterday.strftime('%d/%m')}</b> · PnL netto fee"
     bot_lines = {}
     for bot, cfg in BOTS.items():
         sums = {}
         for view, period in (("daily_stats", day), ("monthly_stats", month), ("yearly_stats", year)):
             row = db.execute(f"SELECT pnl_netto, trade_chiusi FROM {view} WHERE bot = ? AND period = ?", (bot, period)).fetchone()
             sums[view] = row or (0.0, 0)
-        bot_lines[bot] = (f"{bot}: giorno {sums['daily_stats'][0]:+.2f} ({sums['daily_stats'][1]} trade) · "
-                          f"mese {sums['monthly_stats'][0]:+.2f} · anno {sums['yearly_stats'][0]:+.2f} {cfg['ccy']}")
+        # un blocco per exchange, cifre incolonnate (Marco, 06/12)
+        vals = [_it_signed(sums[v][0]) for v in ("daily_stats", "monthly_stats", "yearly_stats")]
+        w = max(len(v) for v in vals)
+        n = sums["daily_stats"][1]
+        rows = [f"Giorno {vals[0]:>{w}}  ({n} trade)", f"Mese   {vals[1]:>{w}}", f"Anno   {vals[2]:>{w}}"]
+        bot_lines[bot] = f"\n<b>{bot}</b> · {cfg['ccy']}\n<pre>" + "\n".join(rows) + "</pre>"
     age = now - datetime.strptime(last_ok, "%Y-%m-%d %H:%M:%S").replace(tzinfo=ROME)
-    footer = [f"⚠️ dati fermi al {last_ok}"] if age > timedelta(hours=3) else []
+    footer = [f"\n⚠️ dati fermi al {last_ok}"] if age > timedelta(hours=3) else []
     # privato: tutti i bot; gruppo RyLoS-Trading: solo ry-hl
     messages = [("chat_id", "\n".join([header, *bot_lines.values(), *footer])),
                 ("group_chat_id", "\n".join([header, bot_lines["ry-hl"], *footer]))]
