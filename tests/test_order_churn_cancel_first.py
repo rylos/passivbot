@@ -963,3 +963,17 @@ async def test_rylos_exit_waits_5_s_not_15_after_a_recent_execution(execution_sh
     entry = _order("entry")
     await executor.execute_order_plan(bot, [], [entry])
     assert bot.created == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rylos", [True, False])
+async def test_rylos_forced_market_exit_skips_the_cancel_first_wait(execution_shell, rylos):
+    bot = _PlanBot()
+    bot.bp = lambda pside, key, symbol=None: rylos if key == "rylos_4rsi_enabled" else None
+    resting_exit = _order("resting_exit", execution_type="limit", panic=True)
+    market_exit = _order("market_exit", execution_type="market", panic=True)
+
+    await executor.execute_order_plan(bot, [resting_exit], [market_exit])
+
+    assert bot.cancelled == [resting_exit]
+    assert bot.created == ([market_exit] if rylos else [])

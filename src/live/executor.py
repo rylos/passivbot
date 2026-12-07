@@ -139,10 +139,19 @@ def _order_is_risk_critical(order: dict) -> bool:
 def _is_dedicated_protective_market_panic(
     bot, order: dict, *, configure_creations: bool
 ) -> bool:
+    # rylos: the market close of the 60 s 4RSI exit deadline is protective too.
+    # On 07/12 03:16 it waited one cycle (~13 s on HL) behind the cancel of the
+    # resting maker exit: reduce-only, so it cannot oversell if both execute.
     return (
-        not configure_creations
-        and _order_is_panic(order)
+        _order_is_panic(order)
         and _order_is_reduce_only(order)
+        and (
+            not configure_creations
+            or (
+                _order_pb_type(order).startswith("close_panic_")
+                and _rylos_4rsi_enabled(bot, order)
+            )
+        )
         and bot._is_market_execution_order(order)
     )
 
