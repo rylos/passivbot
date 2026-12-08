@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -163,6 +163,10 @@ def store_fills(db, bot, fills):
         rows.append((bot, r["id"], r["timestamp"], ts_rome, day, month, year, r["symbol"], r["side"], qty, r["price"],
                      qty * r["price"], r["pnl"], r["fee_paid"], r["pnl"] + r["fee_paid"], r["pb_order_type"],
                      r["client_order_id"], r["psize"], r["pprice"]))
+    # I fill uniti dal bot cambiano id quando arrivano altri pezzi (a+b -> b+a+c): i giorni
+    # letti si riscrivono interi, altrimenti la versione vecchia resta e conta doppio (08/12).
+    days = {datetime.fromtimestamp(r[2] / 1000, timezone.utc).strftime("%Y-%m-%d") for r in rows}
+    db.executemany("DELETE FROM fills WHERE bot = ? AND date(ts_ms / 1000, 'unixepoch') = ?", [(bot, d) for d in days])
     db.executemany("INSERT OR REPLACE INTO fills VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     trades = [trade_row(bot, c) for c in build_trades(fills) if c[-1]["timestamp"] >= since]
     db.execute("DELETE FROM trades WHERE bot = ?", (bot,))
